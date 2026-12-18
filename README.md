@@ -157,6 +157,18 @@ netsuite-cli --json vacations list
 ]
 ```
 
+`--team` lists the other employees whose leave your role can read, for example the people you manage, and leaves your own out. Rows are sorted by start date and then by name. The leave type stays in NetSuite unless `--types` is given, because a type such as sick leave is more private than the dates. A role that reads only its own leave gets an empty list.
+
+```bash
+netsuite-cli vacations list --team --to 2027-01-31
+```
+
+```text
+Employee     Start       End         Status    Days
+Ada Example  2026-12-29  2026-12-31  Approved  3
+Ben Example  2027-01-04  2027-01-04  Approved  1
+```
+
 ### `vacations balance`
 
 Shows the annual leave of one leave year for the signed-in employee, counted the way the NetSuite time-off dashboard counts it so the two agree. `--year` defaults to the current year.
