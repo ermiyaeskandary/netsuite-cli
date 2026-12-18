@@ -82,6 +82,7 @@ const commands = {
 				description: "Activity label or id (default: Solution Delivery)",
 			},
 			memo: { type: "string", value: "<text>", description: "Memo (default: the task name)" },
+			kind: { type: "string", value: "<kind>", description: "billable or non-billable (default: left to NetSuite)" },
 			"dry-run": { type: "boolean", description: "Print the plan and write nothing" },
 			force: { type: "boolean", description: "Write even when the week already has entries" },
 		},
@@ -99,6 +100,7 @@ const commands = {
 				description: "Activity label or id (default: Solution Delivery)",
 			},
 			memo: { type: "string", value: "<text>", description: "Memo (default: the task name)" },
+			kind: { type: "string", value: "<kind>", description: "billable or non-billable (default: left to NetSuite)" },
 		},
 	},
 	"timesheet submit": {
@@ -301,6 +303,13 @@ const isoDate = (flagName, value) => {
 	throw new UsageError(`--${flagName} takes a date as YYYY-MM-DD, not "${value}"`);
 };
 
+const BILLABLE_BY_KIND = { billable: true, "non-billable": false };
+
+export const billableOf = (kind) => {
+	if (kind === undefined || Object.hasOwn(BILLABLE_BY_KIND, kind)) return BILLABLE_BY_KIND[kind];
+	throw new UsageError(`--kind takes billable or non-billable, not "${kind}"`);
+};
+
 const isoYear = (value) => {
 	if (value === undefined || /^\d{4}$/.test(value)) return value;
 	throw new UsageError(`--year takes a year as YYYY, not "${value}"`);
@@ -366,10 +375,12 @@ const resolveProjectAndTask = async (client, weekStart, flags) => {
 	return { project, task: resolveChoice(tasks, flags.task, "task") };
 };
 
+const billableLine = ({ billable }) => (billable === undefined ? "" : `, ${billable ? "billable" : "non-billable"}`);
+
 const writeReport = (globals, report, { dryRun = false } = {}) =>
 	emit(globals, report, (report) => {
 		const counts = `${report.create} created, ${report.replace} replaced, ${report.remove} removed`;
-		return `${dryRun ? "Plan:" : "Wrote"} ${counts}, ${weekLine(report)}`;
+		return `${dryRun ? "Plan:" : "Wrote"} ${counts}, ${weekLine(report)}${billableLine(report)}`;
 	});
 
 export const handlers = {
@@ -428,6 +439,7 @@ export const handlers = {
 		writeWeek(globals, await listTimesheet(client, weekStart), TIMESHEET_COLUMNS);
 	},
 	"timesheet fill": async ({ client, globals, flags }) => {
+		const billable = billableOf(flags.kind);
 		const weekStart = isoDate("week", flags.week) ?? weekStartOf();
 		const { project, task } = await resolveProjectAndTask(client, weekStart, flags);
 		const report = await fillTimesheet(client, {
@@ -438,12 +450,14 @@ export const handlers = {
 			days: weekDaysOf(weekStart, flags.days),
 			activityId: resolveActivity(flags.activity ?? "71").id,
 			memo: flags.memo ?? task.name,
+			billable,
 			dryRun: flags.dryRun,
 			force: flags.force,
 		});
 		writeReport(globals, report, { dryRun: flags.dryRun });
 	},
 	"timesheet add": async ({ client, globals, flags }) => {
+		const billable = billableOf(flags.kind);
 		const date = isoDate("date", flags.date);
 		const weekStart = weekStartOf(parseISO(date));
 		const { project, task } = await resolveProjectAndTask(client, weekStart, flags);
@@ -454,6 +468,7 @@ export const handlers = {
 			hours: flags.hours,
 			activityId: resolveActivity(flags.activity ?? "71").id,
 			memo: flags.memo ?? task.name,
+			billable,
 		});
 		writeReport(globals, report);
 	},
