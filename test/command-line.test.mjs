@@ -10,6 +10,7 @@ import {
 	balanceLines,
 	buildProgram,
 	errorReport,
+	halfDaysOf,
 	handlers,
 	potColumns,
 	weekDaysOf,
@@ -738,26 +739,56 @@ test("the parser sends the half day flags of vacations create", async () => {
 		"2027-03-30",
 		"--type",
 		"Annual Leave",
-		"--half-start",
-		"--half-end",
+		"--half",
+		"start,end",
 	]);
 	assert.deepStrictEqual(command.flags, {
 		start: "2027-03-30",
 		type: "Annual Leave",
-		halfStart: true,
-		halfEnd: true,
+		half: "start,end",
 	});
+});
+
+test("halfDaysOf reads the ends of --half and refuses anything else", () => {
+	assert.deepStrictEqual([undefined, "start", "end", "start,end", "End, Start"].map(halfDaysOf), [
+		{ halfStart: false, halfEnd: false },
+		{ halfStart: true, halfEnd: false },
+		{ halfStart: false, halfEnd: true },
+		{ halfStart: true, halfEnd: true },
+		{ halfStart: true, halfEnd: true },
+	]);
+	for (const value of ["", "middle", "start,start", "start,end,end", "true"]) {
+		assert.throws(
+			() => halfDaysOf(value),
+			(error) => error instanceof UsageError && /--half takes start, end or start,end/.test(error.message),
+		);
+	}
+});
+
+test("vacations create refuses an unknown --half value before reading NetSuite", async () => {
+	const queries = [];
+	const client = { suiteql: async (query) => queries.push(query) && [] };
+
+	await assert.rejects(
+		handlers["vacations create"]({
+			client,
+			globals: {},
+			flags: { start: "2027-03-30", type: "annual", half: "morning" },
+		}),
+		(error) => error instanceof UsageError && error.message === '--half takes start, end or start,end, not "morning"',
+	);
+	assert.deepStrictEqual(queries, []);
 });
 
 test("vacations create prints the days NetSuite counted for a half day", async (t) => {
 	const single = await createVacation(
 		t,
 		"ex-festivita",
-		{ end: undefined, halfStart: true },
+		{ end: undefined, half: "start" },
 		{ custrecord_ct_hr_ext_days_dur: 0.5 },
 	);
-	const range = await createVacation(t, "annual", { halfEnd: true }, { custrecord_ct_hr_ext_days_dur: 1 });
-	const notCounted = await createVacation(t, "annual", { halfEnd: true });
+	const range = await createVacation(t, "annual", { half: "end" }, { custrecord_ct_hr_ext_days_dur: 1 });
+	const notCounted = await createVacation(t, "annual", { half: "end" });
 
 	assert.deepStrictEqual(
 		[single, range, notCounted].map(([filed]) => filed.printed),

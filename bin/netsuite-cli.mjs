@@ -56,8 +56,11 @@ const commands = {
 				required: true,
 				description: "Leave type name or id, e.g. Annual Leave",
 			},
-			"half-start": { type: "boolean", description: "The first day is a half day" },
-			"half-end": { type: "boolean", description: "The last day is a half day" },
+			half: {
+				type: "string",
+				value: "<ends>",
+				description: "Half day at the start, the end or both: start, end or start,end",
+			},
 			memo: { type: "string", value: "<text>", description: "Memo" },
 			reference: { type: "string", value: "<text>", description: "Reference (default: type and dates)" },
 		},
@@ -281,6 +284,18 @@ const writeWeek = (globals, week, columns) =>
 
 const DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
+const HALF_ENDS = ["start", "end"];
+
+export const halfDaysOf = (value) => {
+	if (value === undefined) return { halfStart: false, halfEnd: false };
+	const ends = value.split(",").map((end) => end.trim().toLowerCase());
+	const unknown = ends.find((end) => !HALF_ENDS.includes(end));
+	if (unknown !== undefined || ends.length > HALF_ENDS.length || new Set(ends).size !== ends.length) {
+		throw new UsageError(`--half takes start, end or start,end, not "${value}"`);
+	}
+	return { halfStart: ends.includes("start"), halfEnd: ends.includes("end") };
+};
+
 export const weekDaysOf = (weekStart, value) => {
 	const names = (value ?? "mon,tue,wed,thu,fri").split(",").map((name) => name.trim().toLowerCase());
 	const indexes = names.map((name) => {
@@ -467,8 +482,7 @@ export const handlers = {
 			endDate: isoDate("end", flags.end),
 			memo: flags.memo ?? "",
 			reference: flags.reference,
-			halfStart: flags.halfStart === true,
-			halfEnd: flags.halfEnd === true,
+			...halfDaysOf(flags.half),
 		});
 		const counted = typeof created.days === "number" ? `, ${created.days} ${created.days === 1 ? "day" : "days"}` : "";
 		emit(globals, created, () => `Created ${created.reference} (id ${created.id})${counted}`);
