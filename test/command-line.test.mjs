@@ -740,27 +740,27 @@ test("the parser sends the half day flags of vacations create", async () => {
 		"--type",
 		"Annual Leave",
 		"--half",
-		"start,end",
+		"both",
 	]);
 	assert.deepStrictEqual(command.flags, {
 		start: "2027-03-30",
 		type: "Annual Leave",
-		half: "start,end",
+		half: "both",
 	});
 });
 
 test("halfDaysOf reads the ends of --half and refuses anything else", () => {
-	assert.deepStrictEqual([undefined, "start", "end", "start,end", "End, Start"].map(halfDaysOf), [
+	assert.deepStrictEqual([undefined, "start", "end", "both", " Both "].map(halfDaysOf), [
 		{ halfStart: false, halfEnd: false },
 		{ halfStart: true, halfEnd: false },
 		{ halfStart: false, halfEnd: true },
 		{ halfStart: true, halfEnd: true },
 		{ halfStart: true, halfEnd: true },
 	]);
-	for (const value of ["", "middle", "start,start", "start,end,end", "true"]) {
+	for (const value of ["", "middle", "start,end", "end,start", "true", "constructor"]) {
 		assert.throws(
 			() => halfDaysOf(value),
-			(error) => error instanceof UsageError && /--half takes start, end or start,end/.test(error.message),
+			(error) => error instanceof UsageError && /--half takes start, end or both/.test(error.message),
 		);
 	}
 });
@@ -785,7 +785,7 @@ test("the binary refuses a bad --half or date before it opens a NetSuite session
 		{ results, cacheCreated: existsSync(join(home, ".cache", "netsuite-cli")) },
 		{
 			results: [
-				{ status: 1, stderr: 'netsuite-cli: --half takes start, end or start,end, not "morning"\n' },
+				{ status: 1, stderr: 'netsuite-cli: --half takes start, end or both, not "morning"\n' },
 				{ status: 1, stderr: 'netsuite-cli: --end takes a date as YYYY-MM-DD, not "2027-4-2"\n' },
 			],
 			cacheCreated: false,
@@ -803,7 +803,7 @@ test("vacations create refuses an unknown --half value before reading NetSuite",
 			globals: {},
 			flags: { start: "2027-03-30", type: "annual", half: "morning" },
 		}),
-		(error) => error instanceof UsageError && error.message === '--half takes start, end or start,end, not "morning"',
+		(error) => error instanceof UsageError && error.message === '--half takes start, end or both, not "morning"',
 	);
 	assert.deepStrictEqual(queries, []);
 });

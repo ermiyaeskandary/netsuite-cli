@@ -58,8 +58,8 @@ const commands = {
 			},
 			half: {
 				type: "string",
-				value: "<ends>",
-				description: "Half day at the start, the end or both: start, end or start,end",
+				value: "<end>",
+				description: "Half day at the start, the end or both: start, end or both",
 			},
 			memo: { type: "string", value: "<text>", description: "Memo" },
 			reference: { type: "string", value: "<text>", description: "Reference (default: type and dates)" },
@@ -284,16 +284,19 @@ const writeWeek = (globals, week, columns) =>
 
 const DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
-const HALF_ENDS = new Set(["start", "end"]);
+const NO_HALF_DAYS = { halfStart: false, halfEnd: false };
+
+const HALF_DAYS = new Map([
+	["start", { halfStart: true, halfEnd: false }],
+	["end", { halfStart: false, halfEnd: true }],
+	["both", { halfStart: true, halfEnd: true }],
+]);
 
 export const halfDaysOf = (value) => {
-	if (value === undefined) return { halfStart: false, halfEnd: false };
-	const listed = value.split(",").map((end) => end.trim().toLowerCase());
-	const ends = new Set(listed);
-	if (ends.size !== listed.length || !ends.isSubsetOf(HALF_ENDS)) {
-		throw new UsageError(`--half takes start, end or start,end, not "${value}"`);
-	}
-	return { halfStart: ends.has("start"), halfEnd: ends.has("end") };
+	if (value === undefined) return NO_HALF_DAYS;
+	const halfDays = HALF_DAYS.get(value.trim().toLowerCase());
+	if (!halfDays) throw new UsageError(`--half takes start, end or both, not "${value}"`);
+	return halfDays;
 };
 
 export const weekDaysOf = (weekStart, value) => {

@@ -92,7 +92,7 @@ const readBack = async (client, id, sent) => {
 		);
 	}
 	const raw = stored.custrecord_ct_hr_ext_days_dur;
-	if (raw === null || raw === undefined || raw === "") return null;
+	if (raw == null || raw === "") return null;
 	const days = Number(raw);
 	return Number.isFinite(days) ? days : null;
 };
