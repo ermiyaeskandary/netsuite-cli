@@ -765,7 +765,7 @@ test("halfDaysOf reads the ends of --half and refuses anything else", () => {
 	}
 });
 
-test("the binary refuses a bad --half before it opens a NetSuite session", () => {
+test("the binary refuses a bad --half or date before it opens a NetSuite session", () => {
 	const home = mkdtempSync(join(tmpdir(), "netsuite-cli-half-"));
 	const create = (...flags) =>
 		spawnSync(
@@ -777,7 +777,7 @@ test("the binary refuses a bad --half before it opens a NetSuite session", () =>
 				timeout: 15000,
 			},
 		);
-	const results = [create("--half", "morning"), create("--end", "2027-04-02", "--half", "end")].map(
+	const results = [create("--half", "morning"), create("--end", "2027-4-2", "--half", "end")].map(
 		({ status, stderr }) => ({ status, stderr }),
 	);
 
@@ -786,7 +786,7 @@ test("the binary refuses a bad --half before it opens a NetSuite session", () =>
 		{
 			results: [
 				{ status: 1, stderr: 'netsuite-cli: --half takes start, end or start,end, not "morning"\n' },
-				{ status: 1, stderr: "netsuite-cli: --half on a range is not verified yet; use it on a single day.\n" },
+				{ status: 1, stderr: 'netsuite-cli: --end takes a date as YYYY-MM-DD, not "2027-4-2"\n' },
 			],
 			cacheCreated: false,
 		},

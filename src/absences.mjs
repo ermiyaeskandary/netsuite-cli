@@ -64,16 +64,10 @@ const SINGLE_HALF_DAY_BOXES = {
 	[END_HALF]: false,
 };
 
-export const dayBoxes = ({ singleDay, halfStart, halfEnd }) =>
+const dayBoxes = ({ singleDay, halfStart, halfEnd }) =>
 	singleDay
 		? SINGLE_HALF_DAY_BOXES
 		: { [START_FULL]: !halfStart, [START_HALF]: halfStart, [END_FULL]: !halfEnd, [END_HALF]: halfEnd };
-
-export const checkHalfDays = ({ startDate, endDate = startDate, halfStart = false, halfEnd = false }) => {
-	if ((halfStart || halfEnd) && startDate !== endDate) {
-		throw new UsageError("--half on a range is not verified yet; use it on a single day.");
-	}
-};
 
 const referenceOf = ({ label, startDate, endDate, singleDay, halfStart, halfEnd }) => {
 	if (singleDay && (halfStart || halfEnd)) return `${label} ${startDate} (half day)`;
@@ -110,7 +104,6 @@ export const createAbsence = async (
 	if (endDate < startDate) {
 		throw new UsageError(`The end date ${endDate} is before the start date ${startDate}.`);
 	}
-	checkHalfDays({ startDate, endDate, halfStart, halfEnd });
 	const employeeId = await currentEmployeeId(client);
 	const existing = (await employeeAbsences(client, employeeId)).filter((row) => row.statusId !== CANCELLED);
 	const clash = existing.find((row) => row.startDate <= endDate && startDate <= row.endDate);

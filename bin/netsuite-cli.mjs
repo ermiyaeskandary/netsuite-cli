@@ -2,7 +2,7 @@
 import { Command, CommanderError, Option } from "commander";
 import { format } from "date-fns/format";
 import { parseISO } from "date-fns/parseISO";
-import { checkHalfDays, createAbsence, listAbsences } from "../src/absences.mjs";
+import { createAbsence, listAbsences } from "../src/absences.mjs";
 import { clearCache, SESSION_CACHE_PATH } from "../src/cache.mjs";
 import { NetsuiteError, UsageError } from "../src/errors.mjs";
 import { resolveActivity, resolveLeaveType } from "../src/labels.mjs";
@@ -512,8 +512,9 @@ const SESSION_FREE_COMMANDS = new Set(["login", "profile export", "profile impor
 
 export const USAGE_VALIDATORS = {
 	"vacations create": (flags) => {
-		const startDate = isoDate("start", flags.start);
-		checkHalfDays({ startDate, endDate: isoDate("end", flags.end) ?? startDate, ...halfDaysOf(flags.half) });
+		isoDate("start", flags.start);
+		isoDate("end", flags.end);
+		halfDaysOf(flags.half);
 	},
 };
 
