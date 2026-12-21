@@ -10,6 +10,7 @@ import {
 	balanceLines,
 	buildProgram,
 	errorReport,
+	halfDaysOf,
 	handlers,
 	potColumns,
 	weekDaysOf,
@@ -597,7 +598,7 @@ test("balanceLines lists the uncounted absences and the adjustments after the re
 
 const absencePath = "/services/rest/record/v1/customrecord_ct_hr_extendedtimeentry";
 
-const createVacation = async (t, type) => {
+const createVacation = async (t, type, flags = {}, stored = {}) => {
 	const posts = [];
 	const lines = [];
 	t.mock.method(process.stdout, "write", (line) => lines.push(line) > 0);
@@ -607,8 +608,13 @@ const createVacation = async (t, type) => {
 			posts.push({ path, ...options });
 			return { status: 204, headers: new Headers({ location: `${absencePath}/9001` }), body: null };
 		},
+		request: async () => ({ ...posts[0].body, ...stored }),
 	};
-	await handlers["vacations create"]({ client, globals: {}, flags: { start: "2027-03-30", end: "2027-04-02", type } });
+	await handlers["vacations create"]({
+		client,
+		globals: {},
+		flags: { start: "2027-03-30", end: "2027-04-02", type, ...flags },
+	});
 	t.mock.restoreAll();
 	return posts.map(({ body }) => ({
 		typeId: body.custrecord_ct_hr_ext_leaveabsencetype.id,
@@ -722,5 +728,107 @@ test("potColumns shows the unit only when a pot is counted in hours", () => {
 	assert.deepStrictEqual(
 		[headers([{ unit: "days" }]).includes("Unit"), headers([{ unit: "days" }, { unit: "hours" }]).slice(0, 3)],
 		[false, ["Pot", "Period", "Unit"]],
+	);
+});
+
+test("the parser sends the half day flags of vacations create", async () => {
+	const [command] = await parse([
+		"vacations",
+		"create",
+		"--start",
+		"2027-03-30",
+		"--type",
+		"Annual Leave",
+		"--half",
+		"both",
+	]);
+	assert.deepStrictEqual(command.flags, {
+		start: "2027-03-30",
+		type: "Annual Leave",
+		half: "both",
+	});
+});
+
+test("halfDaysOf reads the ends of --half and refuses anything else", () => {
+	assert.deepStrictEqual([undefined, "start", "end", "both", " Both "].map(halfDaysOf), [
+		{ halfStart: false, halfEnd: false },
+		{ halfStart: true, halfEnd: false },
+		{ halfStart: false, halfEnd: true },
+		{ halfStart: true, halfEnd: true },
+		{ halfStart: true, halfEnd: true },
+	]);
+	for (const value of ["", "middle", "start,end", "end,start", "true", "constructor"]) {
+		assert.throws(
+			() => halfDaysOf(value),
+			(error) => error instanceof UsageError && /--half takes start, end or both/.test(error.message),
+		);
+	}
+});
+
+test("the binary refuses a bad --half or date before it opens a NetSuite session", () => {
+	const home = mkdtempSync(join(tmpdir(), "netsuite-cli-half-"));
+	const create = (...flags) =>
+		spawnSync(
+			process.execPath,
+			[binary, "vacations", "create", "--start", "2027-03-30", "--type", "annual", ...flags],
+			{
+				encoding: "utf8",
+				env: isolatedHome(home),
+				timeout: 15000,
+			},
+		);
+	const results = [create("--half", "morning"), create("--end", "2027-4-2", "--half", "end")].map(
+		({ status, stderr }) => ({ status, stderr }),
+	);
+
+	assert.deepStrictEqual(
+		{ results, cacheCreated: existsSync(join(home, ".cache", "netsuite-cli")) },
+		{
+			results: [
+				{ status: 1, stderr: 'netsuite-cli: --half takes start, end or both, not "morning"\n' },
+				{ status: 1, stderr: 'netsuite-cli: --end takes a date as YYYY-MM-DD, not "2027-4-2"\n' },
+			],
+			cacheCreated: false,
+		},
+	);
+});
+
+test("vacations create refuses an unknown --half value before reading NetSuite", async () => {
+	const queries = [];
+	const client = { suiteql: async (query) => queries.push(query) && [] };
+
+	await assert.rejects(
+		handlers["vacations create"]({
+			client,
+			globals: {},
+			flags: { start: "2027-03-30", type: "annual", half: "morning" },
+		}),
+		(error) => error instanceof UsageError && error.message === '--half takes start, end or both, not "morning"',
+	);
+	assert.deepStrictEqual(queries, []);
+});
+
+test("vacations create prints the days NetSuite counted for a half day", async (t) => {
+	const single = await createVacation(
+		t,
+		"ex-festivita",
+		{ end: undefined, half: "start" },
+		{ custrecord_ct_hr_ext_days_dur: 0.5 },
+	);
+	const zero = await createVacation(t, "annual", { end: undefined, half: "end" }, { custrecord_ct_hr_ext_days_dur: 0 });
+	const notCounted = await createVacation(
+		t,
+		"annual",
+		{ end: undefined, half: "end" },
+		{ custrecord_ct_hr_ext_days_dur: null },
+	);
+
+	assert.deepStrictEqual(
+		[single, zero, notCounted].map(([filed]) => filed.printed),
+		[
+			"Created Ex-Festività (IT) 2027-03-30 (half day) (id 9001), 0.5 days\n",
+			"Created Annual Leave 2027-03-30 (half day) (id 9001), 0 days\n",
+			"Created Annual Leave 2027-03-30 (half day) (id 9001)\n",
+		],
 	);
 });

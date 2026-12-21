@@ -56,6 +56,11 @@ const commands = {
 				required: true,
 				description: "Leave type name or id, e.g. Annual Leave",
 			},
+			half: {
+				type: "string",
+				value: "<end>",
+				description: "Half day at the start, the end or both: start, end or both",
+			},
 			memo: { type: "string", value: "<text>", description: "Memo" },
 			reference: { type: "string", value: "<text>", description: "Reference (default: type and dates)" },
 		},
@@ -279,6 +284,21 @@ const writeWeek = (globals, week, columns) =>
 
 const DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
+const NO_HALF_DAYS = { halfStart: false, halfEnd: false };
+
+const HALF_DAYS = new Map([
+	["start", { halfStart: true, halfEnd: false }],
+	["end", { halfStart: false, halfEnd: true }],
+	["both", { halfStart: true, halfEnd: true }],
+]);
+
+export const halfDaysOf = (value) => {
+	if (value === undefined) return NO_HALF_DAYS;
+	const halfDays = HALF_DAYS.get(value.trim().toLowerCase());
+	if (!halfDays) throw new UsageError(`--half takes start, end or both, not "${value}"`);
+	return halfDays;
+};
+
 export const weekDaysOf = (weekStart, value) => {
 	const names = (value ?? "mon,tue,wed,thu,fri").split(",").map((name) => name.trim().toLowerCase());
 	const indexes = names.map((name) => {
@@ -465,8 +485,10 @@ export const handlers = {
 			endDate: isoDate("end", flags.end),
 			memo: flags.memo ?? "",
 			reference: flags.reference,
+			...halfDaysOf(flags.half),
 		});
-		emit(globals, created, () => `Created ${created.reference} (id ${created.id})`);
+		const counted = typeof created.days === "number" ? `, ${created.days} ${created.days === 1 ? "day" : "days"}` : "";
+		emit(globals, created, () => `Created ${created.reference} (id ${created.id})${counted}`);
 	},
 	"profile export": async ({ globals, flags }) => {
 		const { archive, bytes } = await exportProfile({ archivePath: flags.path });
@@ -491,11 +513,20 @@ export const handlers = {
 
 const SESSION_FREE_COMMANDS = new Set(["login", "profile export", "profile import"]);
 
+export const USAGE_VALIDATORS = {
+	"vacations create": (flags) => {
+		isoDate("start", flags.start);
+		isoDate("end", flags.end);
+		halfDaysOf(flags.half);
+	},
+};
+
 const runCommand = async ({ key, flags, globals }) => {
 	const handler = handlers[key];
 	if (handler === undefined) {
 		throw new UsageError(`"${key}" is not implemented yet`);
 	}
+	USAGE_VALIDATORS[key]?.(flags);
 	if (SESSION_FREE_COMMANDS.has(key)) return (await handler({ globals, flags })) ?? 0;
 	const { createClient } = await import("../src/client.mjs");
 	const client = await createClient(globals);
