@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ABSENCE_QUERY, createAbsence, currentEmployeeId, EMPLOYEE_ID_QUERY, listAbsences } from "../src/absences.mjs";
+import {
+	ABSENCE_QUERY,
+	createAbsence,
+	currentEmployeeId,
+	dayBoxes,
+	EMPLOYEE_ID_QUERY,
+	listAbsences,
+} from "../src/absences.mjs";
 import { NetsuiteError, UsageError } from "../src/errors.mjs";
 import { weekStartOf } from "../src/schedule.mjs";
 
@@ -248,15 +255,9 @@ test("createAbsence sends no day boxes and reads nothing back for whole days", a
 	);
 });
 
-test("createAbsence files a half day the way the absence form stores it", async () => {
+test("createAbsence files a single half day the way the absence form stores it", async () => {
 	const filed = [];
-	for (const flags of [
-		{ halfStart: true },
-		{ halfEnd: true },
-		{ endDate: "2027-04-16", halfStart: true },
-		{ endDate: "2027-04-16", halfEnd: true },
-		{ endDate: "2027-04-16", halfStart: true, halfEnd: true },
-	]) {
+	for (const flags of [{ halfStart: true }, { halfEnd: true }, { halfStart: true, halfEnd: true }]) {
 		const client = writeClient();
 		const created = await createAbsence(client, { ...request, ...flags });
 		filed.push([created.reference, ...boxesOf(client.calls.posts[0].body)]);
@@ -265,10 +266,37 @@ test("createAbsence files a half day the way the absence form stores it", async 
 	assert.deepStrictEqual(filed, [
 		["Annual Leave 2027-04-14 (half day)", false, true, false, false],
 		["Annual Leave 2027-04-14 (half day)", false, true, false, false],
-		["Annual Leave 2027-04-14 (half day) → 2027-04-16", false, true, true, false],
-		["Annual Leave 2027-04-14 → 2027-04-16 (half day)", true, false, false, true],
-		["Annual Leave 2027-04-14 (half day) → 2027-04-16 (half day)", false, true, false, true],
+		["Annual Leave 2027-04-14 (half day)", false, true, false, false],
 	]);
+});
+
+test("createAbsence refuses a half day on a range before reading NetSuite", async () => {
+	for (const flags of [{ halfStart: true }, { halfEnd: true }, { halfStart: true, halfEnd: true }]) {
+		const client = writeClient();
+		await assert.rejects(
+			createAbsence(client, { ...request, endDate: "2027-04-16", ...flags }),
+			(error) =>
+				error instanceof UsageError &&
+				error.message === "--half on a range is not verified yet; use it on a single day.",
+		);
+		assert.deepStrictEqual({ queries: client.calls.queries, posts: client.calls.posts }, { queries: [], posts: [] });
+	}
+});
+
+test("dayBoxes keeps the range shapes of the absence form for when ranges are verified", () => {
+	const shape = (flags) => Object.values(dayBoxes({ singleDay: false, ...flags }));
+	assert.deepStrictEqual(
+		[
+			shape({ halfStart: true, halfEnd: false }),
+			shape({ halfStart: false, halfEnd: true }),
+			shape({ halfStart: true, halfEnd: true }),
+		],
+		[
+			[false, true, true, false],
+			[true, false, false, true],
+			[false, true, false, true],
+		],
+	);
 });
 
 test("createAbsence reads a half day back and returns the days NetSuite counted", async () => {
@@ -296,6 +324,25 @@ test("createAbsence reads a half day back and returns the days NetSuite counted"
 	);
 });
 
+test("createAbsence returns 0 days as counted and an empty count as not counted yet", async () => {
+	const halfDayStored = {
+		custrecord_ct_hr_extstartdatehalfdayabs: true,
+		custrecord_ct_hr_extstartdatefulldayabs: false,
+	};
+	const counted = async (days) =>
+		(
+			await createAbsence(writeClient({ stored: { ...halfDayStored, custrecord_ct_hr_ext_days_dur: days } }), {
+				...request,
+				halfStart: true,
+			})
+		).days;
+
+	assert.deepStrictEqual(
+		[await counted(0), await counted("0"), await counted(""), await counted(undefined), await counted("n/a")],
+		[0, 0, null, null, null],
+	);
+});
+
 test("createAbsence fails when NetSuite stored a half day as something else", async () => {
 	const client = writeClient({
 		stored: { custrecord_ct_hr_extstartdatefulldayabs: true, custrecord_ct_hr_extenddatefulldayabs: true },
@@ -305,7 +352,7 @@ test("createAbsence fails when NetSuite stored a half day as something else", as
 		assert.ok(error instanceof NetsuiteError);
 		assert.strictEqual(
 			error.message,
-			"NetSuite filed absence 9001 and notified the approver, but not as asked: it holds start full yes, start half no, end full yes, end half no; the request was start full no, start half yes, end full no, end half no. Fix it in NetSuite.",
+			"NetSuite filed absence 9001 and notified the approver, but not as asked (custrecord_ct_hr_extstartdatefulldayabs, custrecord_ct_hr_extstartdatehalfdayabs, custrecord_ct_hr_extenddatefulldayabs differ). Fix it in NetSuite.",
 		);
 		return true;
 	});

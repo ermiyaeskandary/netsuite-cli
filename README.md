@@ -225,7 +225,7 @@ Created Annual Leave 2027-01-11 → 2027-01-15 (id 80003)
 
 The new request is created with status `Approval Requested`. Use `--reference "…"` to set its name explicitly.
 
-`--half start` makes the first day a half day, `--half end` the last one and `--half start,end` both; on a single day any of them files one half day. NetSuite does not record whether it is the morning or the afternoon.
+`--half` files a half day. It takes `start`, `end` or `start,end` and, for now, only a single day (`--end` absent or equal to `--start`), where any of them files one half day. A half day on a range of several days is refused until it has been verified on a real account. NetSuite does not record whether it is the morning or the afternoon.
 
 ```bash
 netsuite-cli vacations create --start 2027-03-30 --type "Ex-Festività" --half start
@@ -235,7 +235,7 @@ netsuite-cli vacations create --start 2027-03-30 --type "Ex-Festività" --half s
 Created Ex-Festività (IT) 2027-03-30 (half day) (id 80004), 0.5 days
 ```
 
-After filing a half day the CLI reads the request back and prints the days NetSuite counted. When NetSuite stored the request differently, the command fails with exit code 2 and names the id: the request exists and the approver was notified, so it has to be fixed in NetSuite.
+After filing a half day the CLI reads the request back and prints the days NetSuite counted, when it has counted them. When NetSuite stored the request differently, the command fails with exit code 2 and names the id: the request exists and the approver was notified, so it has to be fixed in NetSuite.
 
 ### `timesheet list`
 

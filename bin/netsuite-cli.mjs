@@ -2,7 +2,7 @@
 import { Command, CommanderError, Option } from "commander";
 import { format } from "date-fns/format";
 import { parseISO } from "date-fns/parseISO";
-import { createAbsence, listAbsences } from "../src/absences.mjs";
+import { checkHalfDays, createAbsence, listAbsences } from "../src/absences.mjs";
 import { clearCache, SESSION_CACHE_PATH } from "../src/cache.mjs";
 import { NetsuiteError, UsageError } from "../src/errors.mjs";
 import { resolveActivity, resolveLeaveType } from "../src/labels.mjs";
@@ -284,16 +284,16 @@ const writeWeek = (globals, week, columns) =>
 
 const DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
-const HALF_ENDS = ["start", "end"];
+const HALF_ENDS = new Set(["start", "end"]);
 
 export const halfDaysOf = (value) => {
 	if (value === undefined) return { halfStart: false, halfEnd: false };
-	const ends = value.split(",").map((end) => end.trim().toLowerCase());
-	const unknown = ends.find((end) => !HALF_ENDS.includes(end));
-	if (unknown !== undefined || ends.length > HALF_ENDS.length || new Set(ends).size !== ends.length) {
+	const listed = value.split(",").map((end) => end.trim().toLowerCase());
+	const ends = new Set(listed);
+	if (ends.size !== listed.length || !ends.isSubsetOf(HALF_ENDS)) {
 		throw new UsageError(`--half takes start, end or start,end, not "${value}"`);
 	}
-	return { halfStart: ends.includes("start"), halfEnd: ends.includes("end") };
+	return { halfStart: ends.has("start"), halfEnd: ends.has("end") };
 };
 
 export const weekDaysOf = (weekStart, value) => {
@@ -510,11 +510,19 @@ export const handlers = {
 
 const SESSION_FREE_COMMANDS = new Set(["login", "profile export", "profile import"]);
 
+export const USAGE_VALIDATORS = {
+	"vacations create": (flags) => {
+		const startDate = isoDate("start", flags.start);
+		checkHalfDays({ startDate, endDate: isoDate("end", flags.end) ?? startDate, ...halfDaysOf(flags.half) });
+	},
+};
+
 const runCommand = async ({ key, flags, globals }) => {
 	const handler = handlers[key];
 	if (handler === undefined) {
 		throw new UsageError(`"${key}" is not implemented yet`);
 	}
+	USAGE_VALIDATORS[key]?.(flags);
 	if (SESSION_FREE_COMMANDS.has(key)) return (await handler({ globals, flags })) ?? 0;
 	const { createClient } = await import("../src/client.mjs");
 	const client = await createClient(globals);

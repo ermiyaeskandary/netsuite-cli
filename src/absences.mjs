@@ -57,24 +57,23 @@ const START_FULL = "custrecord_ct_hr_extstartdatefulldayabs";
 const START_HALF = "custrecord_ct_hr_extstartdatehalfdayabs";
 const END_FULL = "custrecord_ct_hr_extenddatefulldayabs";
 const END_HALF = "custrecord_ct_hr_extenddatehalfdayabs";
-const DAY_BOXES = {
-	[START_FULL]: "start full",
-	[START_HALF]: "start half",
-	[END_FULL]: "end full",
-	[END_HALF]: "end half",
+const SINGLE_HALF_DAY_BOXES = {
+	[START_FULL]: false,
+	[START_HALF]: true,
+	[END_FULL]: false,
+	[END_HALF]: false,
 };
 
-// The four boxes of the absence form. NetSuite keeps a single half day on the start date only, with
-// both boxes of the end date clear.
-const dayBoxes = ({ singleDay, halfStart, halfEnd }) =>
+export const dayBoxes = ({ singleDay, halfStart, halfEnd }) =>
 	singleDay
-		? { [START_FULL]: false, [START_HALF]: true, [END_FULL]: false, [END_HALF]: false }
+		? SINGLE_HALF_DAY_BOXES
 		: { [START_FULL]: !halfStart, [START_HALF]: halfStart, [END_FULL]: !halfEnd, [END_HALF]: halfEnd };
 
-const describeBoxes = (boxes) =>
-	Object.entries(DAY_BOXES)
-		.map(([field, label]) => `${label} ${boxes[field] === true ? "yes" : "no"}`)
-		.join(", ");
+export const checkHalfDays = ({ startDate, endDate = startDate, halfStart = false, halfEnd = false }) => {
+	if ((halfStart || halfEnd) && startDate !== endDate) {
+		throw new UsageError("--half on a range is not verified yet; use it on a single day.");
+	}
+};
 
 const referenceOf = ({ label, startDate, endDate, singleDay, halfStart, halfEnd }) => {
 	if (singleDay && (halfStart || halfEnd)) return `${label} ${startDate} (half day)`;
@@ -92,13 +91,16 @@ const readBack = async (client, id, sent) => {
 			{ status: error.status ?? null, detail: error.detail ?? error.message },
 		);
 	}
-	if (Object.keys(sent).some((field) => (stored?.[field] === true) !== sent[field])) {
+	const differing = Object.keys(sent).filter((field) => (stored?.[field] === true) !== sent[field]);
+	if (differing.length > 0) {
 		throw new NetsuiteError(
-			`NetSuite filed absence ${id} and notified the approver, but not as asked: it holds ${describeBoxes(stored ?? {})}; the request was ${describeBoxes(sent)}. Fix it in NetSuite.`,
+			`NetSuite filed absence ${id} and notified the approver, but not as asked (${differing.join(", ")} differ). Fix it in NetSuite.`,
 		);
 	}
-	const days = Number(stored.custrecord_ct_hr_ext_days_dur);
-	return stored.custrecord_ct_hr_ext_days_dur !== null && Number.isFinite(days) && days > 0 ? days : null;
+	const raw = stored.custrecord_ct_hr_ext_days_dur;
+	if (raw === null || raw === undefined || raw === "") return null;
+	const days = Number(raw);
+	return Number.isFinite(days) ? days : null;
 };
 
 export const createAbsence = async (
@@ -108,6 +110,7 @@ export const createAbsence = async (
 	if (endDate < startDate) {
 		throw new UsageError(`The end date ${endDate} is before the start date ${startDate}.`);
 	}
+	checkHalfDays({ startDate, endDate, halfStart, halfEnd });
 	const employeeId = await currentEmployeeId(client);
 	const existing = (await employeeAbsences(client, employeeId)).filter((row) => row.statusId !== CANCELLED);
 	const clash = existing.find((row) => row.startDate <= endDate && startDate <= row.endDate);

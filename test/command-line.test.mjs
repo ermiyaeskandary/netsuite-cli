@@ -765,6 +765,34 @@ test("halfDaysOf reads the ends of --half and refuses anything else", () => {
 	}
 });
 
+test("the binary refuses a bad --half before it opens a NetSuite session", () => {
+	const home = mkdtempSync(join(tmpdir(), "netsuite-cli-half-"));
+	const create = (...flags) =>
+		spawnSync(
+			process.execPath,
+			[binary, "vacations", "create", "--start", "2027-03-30", "--type", "annual", ...flags],
+			{
+				encoding: "utf8",
+				env: isolatedHome(home),
+				timeout: 15000,
+			},
+		);
+	const results = [create("--half", "morning"), create("--end", "2027-04-02", "--half", "end")].map(
+		({ status, stderr }) => ({ status, stderr }),
+	);
+
+	assert.deepStrictEqual(
+		{ results, cacheCreated: existsSync(join(home, ".cache", "netsuite-cli")) },
+		{
+			results: [
+				{ status: 1, stderr: 'netsuite-cli: --half takes start, end or start,end, not "morning"\n' },
+				{ status: 1, stderr: "netsuite-cli: --half on a range is not verified yet; use it on a single day.\n" },
+			],
+			cacheCreated: false,
+		},
+	);
+});
+
 test("vacations create refuses an unknown --half value before reading NetSuite", async () => {
 	const queries = [];
 	const client = { suiteql: async (query) => queries.push(query) && [] };
@@ -787,15 +815,20 @@ test("vacations create prints the days NetSuite counted for a half day", async (
 		{ end: undefined, half: "start" },
 		{ custrecord_ct_hr_ext_days_dur: 0.5 },
 	);
-	const range = await createVacation(t, "annual", { half: "end" }, { custrecord_ct_hr_ext_days_dur: 1 });
-	const notCounted = await createVacation(t, "annual", { half: "end" });
+	const zero = await createVacation(t, "annual", { end: undefined, half: "end" }, { custrecord_ct_hr_ext_days_dur: 0 });
+	const notCounted = await createVacation(
+		t,
+		"annual",
+		{ end: undefined, half: "end" },
+		{ custrecord_ct_hr_ext_days_dur: null },
+	);
 
 	assert.deepStrictEqual(
-		[single, range, notCounted].map(([filed]) => filed.printed),
+		[single, zero, notCounted].map(([filed]) => filed.printed),
 		[
 			"Created Ex-Festività (IT) 2027-03-30 (half day) (id 9001), 0.5 days\n",
-			"Created Annual Leave 2027-03-30 → 2027-04-02 (half day) (id 9001), 1 day\n",
-			"Created Annual Leave 2027-03-30 → 2027-04-02 (half day) (id 9001)\n",
+			"Created Annual Leave 2027-03-30 (half day) (id 9001), 0 days\n",
+			"Created Annual Leave 2027-03-30 (half day) (id 9001)\n",
 		],
 	);
 });
