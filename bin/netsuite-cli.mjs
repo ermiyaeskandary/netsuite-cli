@@ -2,7 +2,7 @@
 import { Command, CommanderError, Option } from "commander";
 import { format } from "date-fns/format";
 import { parseISO } from "date-fns/parseISO";
-import { cancelAbsence, createAbsence, listAbsences } from "../src/absences.mjs";
+import { absenceIdOf, cancelAbsence, createAbsence, listAbsences } from "../src/absences.mjs";
 import { clearCache, SESSION_CACHE_PATH } from "../src/cache.mjs";
 import { NetsuiteError, UsageError } from "../src/errors.mjs";
 import { CANCELLED, resolveActivity, resolveLeaveType } from "../src/labels.mjs";
@@ -539,6 +539,7 @@ export const USAGE_VALIDATORS = {
 		isoDate("end", flags.end);
 		halfDaysOf(flags.half);
 	},
+	"vacations cancel": (flags) => absenceIdOf(flags.id),
 };
 
 const runCommand = async ({ key, flags, globals }) => {

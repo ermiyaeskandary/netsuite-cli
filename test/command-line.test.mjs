@@ -868,3 +868,21 @@ test("cancelLine says what happened to the request", () => {
 		],
 	);
 });
+
+test("the binary refuses a non-numeric --id before it opens a NetSuite session", () => {
+	const home = mkdtempSync(join(tmpdir(), "netsuite-cli-cancel-"));
+	const { status, stderr } = spawnSync(process.execPath, [binary, "vacations", "cancel", "--id", "80002x"], {
+		encoding: "utf8",
+		env: isolatedHome(home),
+		timeout: 15000,
+	});
+
+	assert.deepStrictEqual(
+		{ status, stderr, cacheCreated: existsSync(join(home, ".cache", "netsuite-cli")) },
+		{
+			status: 1,
+			stderr: 'netsuite-cli: --id takes the numeric id that "vacations list" prints, not "80002x"\n',
+			cacheCreated: false,
+		},
+	);
+});
