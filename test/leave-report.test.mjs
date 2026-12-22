@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { RESOLVE_PATH } from "../src/absences.mjs";
 import { NetsuiteError, UsageError } from "../src/errors.mjs";
-import { BALANCE_JOB, datePatternOf, fetchLeaveReport, RESOLVE_PATH, toReport } from "../src/leave-report.mjs";
+import { BALANCE_JOB, datePatternOf, fetchLeaveReport, toReport } from "../src/leave-report.mjs";
 
 const fixture = () => JSON.parse(readFileSync(new URL("./fixtures/leave-report.json", import.meta.url), "utf8"));
 const backend = "/app/site/hosting/scriptlet.nl?script=491&deploy=1&compid=123456";

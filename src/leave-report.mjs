@@ -5,8 +5,6 @@ import { parseISO } from "date-fns/parseISO";
 import { currentEmployeeId, RESOLVE_PATH } from "./absences.mjs";
 import { NetsuiteError, UsageError } from "./errors.mjs";
 
-export { RESOLVE_PATH };
-
 const BACKEND_PATH = "/app/site/hosting/scriptlet.nl?";
 const BACKEND_SCRIPT = "customscript_ct_hr_sl__back_runner__lv_r";
 const BACKEND_DEPLOYMENT = "customdeploy_ct_hr_sl__back_runner__lv_r";
