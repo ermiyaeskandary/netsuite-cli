@@ -6,7 +6,6 @@ import {
 	createAbsence,
 	currentEmployeeId,
 	EMPLOYEE_ABSENCE_QUERY,
-	EMPLOYEE_ID_QUERY,
 	listAbsences,
 	RESOLVE_PATH,
 	workflowButtonsOf,
