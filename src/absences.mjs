@@ -166,12 +166,13 @@ const absenceOf = async (client, employeeId, id) =>
 	(await client.suiteql(EMPLOYEE_ABSENCE_QUERY(employeeId, id))).map(toAbsence)[0];
 
 const WORKFLOW_BUTTONS_FIELD = /<input\b[^>]*\bname=["']workflowbuttons["'][^>]*>/i;
+const VALUE_ATTRIBUTE = /\bvalue=(["'])(.*?)\1/s;
 const WORKFLOW_BUTTON_SEPARATOR = "\u0005";
 const VALUES_PER_WORKFLOW_BUTTON = 4;
 
 export const workflowButtonsOf = (page) => {
 	const input = WORKFLOW_BUTTONS_FIELD.exec(page)?.[0];
-	const value = input === undefined ? "" : (/\bvalue=(["'])(.*?)\1/s.exec(input)?.[2] ?? "");
+	const value = input === undefined ? "" : (VALUE_ATTRIBUTE.exec(input)?.[2] ?? "");
 	const tokens = decodeHTMLAttribute(value).split(WORKFLOW_BUTTON_SEPARATOR);
 	const buttons = [];
 	for (let index = 0; index + VALUES_PER_WORKFLOW_BUTTON <= tokens.length; index += VALUES_PER_WORKFLOW_BUTTON) {
