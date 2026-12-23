@@ -473,6 +473,7 @@ const cancelClient = ({
 			calls.queries.push(query);
 			if (query.includes("FROM timesheet")) return [{ employee: "4242" }];
 			const status = reads.length > 1 ? reads.shift() : reads[0];
+			if (status instanceof Error) throw status;
 			return status === null
 				? []
 				: [absenceRow({ custrecord_ct_hr_approvalstatus: status, custrecord_ct_hr_ext_leaveabsencetype: typeId })];
@@ -497,6 +498,23 @@ test("workflowButtonsOf reads the buttons of the hidden field, decoding entities
 		{ name: "custpageworkflow1", label: "Cancel & Notify", actionId: "11", instanceId: "77" },
 		{ name: "custpageworkflow2", label: "Reinsert", actionId: "12", instanceId: "77" },
 	]);
+});
+
+test("EMPLOYEE_ABSENCE_QUERY refuses an id that is not numeric", () => {
+	assert.throws(() => EMPLOYEE_ABSENCE_QUERY("4242", "10 OR 1 = 1"), UsageError);
+});
+
+test("cancelAbsence says the button ran when the status cannot be read back", async () => {
+	const unavailable = Object.assign(new Error("HTTP 503"), { status: 503 });
+
+	await assert.rejects(
+		cancelAbsence(cancelClient({ statuses: ["2", unavailable] }), { id: "10" }),
+		(error) =>
+			error instanceof NetsuiteError &&
+			error.status === 503 &&
+			error.detail === "HTTP 503" &&
+			/ran "Cancel Request" on absence 10, but the CLI could not read the status back/.test(error.message),
+	);
 });
 
 test("workflowButtonsOf finds no button on a page without the field or with an empty one", () => {

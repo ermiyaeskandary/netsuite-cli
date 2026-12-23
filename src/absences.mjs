@@ -1,3 +1,4 @@
+import { decodeHTMLAttribute } from "entities";
 import { NetsuiteError, UsageError } from "./errors.mjs";
 import {
 	APPROVAL_REQUESTED,
@@ -42,7 +43,16 @@ const toAbsence = (row) => {
 	};
 };
 
-export const EMPLOYEE_ABSENCE_QUERY = (employeeId, id) => `${EMPLOYEE_ABSENCES_QUERY(employeeId)} AND id = ${id}`;
+export const absenceIdOf = (id) => {
+	const absenceId = String(id ?? "").trim();
+	if (!/^\d+$/.test(absenceId)) {
+		throw new UsageError(`--id takes the numeric id that "vacations list" prints, not "${id}"`);
+	}
+	return absenceId;
+};
+
+export const EMPLOYEE_ABSENCE_QUERY = (employeeId, id) =>
+	`${EMPLOYEE_ABSENCES_QUERY(employeeId)} AND id = ${absenceIdOf(id)}`;
 
 export const employeeAbsences = async (client, employeeId) =>
 	(await client.suiteql(EMPLOYEE_ABSENCES_QUERY(employeeId))).map(toAbsence);
@@ -155,15 +165,6 @@ export const createAbsence = async (
 const absenceOf = async (client, employeeId, id) =>
 	(await client.suiteql(EMPLOYEE_ABSENCE_QUERY(employeeId, id))).map(toAbsence)[0];
 
-const ENTITIES = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
-
-const decodeHtml = (text) =>
-	text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, code) => {
-		if (code[0] !== "#") return ENTITIES[code.toLowerCase()] ?? entity;
-		const point = code[1] === "x" || code[1] === "X" ? Number.parseInt(code.slice(2), 16) : Number(code.slice(1));
-		return String.fromCodePoint(point);
-	});
-
 const WORKFLOW_BUTTONS_FIELD = /<input\b[^>]*\bname=["']workflowbuttons["'][^>]*>/i;
 const WORKFLOW_BUTTON_SEPARATOR = "\u0005";
 const VALUES_PER_WORKFLOW_BUTTON = 4;
@@ -171,7 +172,7 @@ const VALUES_PER_WORKFLOW_BUTTON = 4;
 export const workflowButtonsOf = (page) => {
 	const input = WORKFLOW_BUTTONS_FIELD.exec(page)?.[0];
 	const value = input === undefined ? "" : (/\bvalue=(["'])(.*?)\1/s.exec(input)?.[2] ?? "");
-	const tokens = decodeHtml(value).split(WORKFLOW_BUTTON_SEPARATOR);
+	const tokens = decodeHTMLAttribute(value).split(WORKFLOW_BUTTON_SEPARATOR);
 	const buttons = [];
 	for (let index = 0; index + VALUES_PER_WORKFLOW_BUTTON <= tokens.length; index += VALUES_PER_WORKFLOW_BUTTON) {
 		const [name, label, actionId, instanceId] = tokens.slice(index, index + VALUES_PER_WORKFLOW_BUTTON);
@@ -218,14 +219,6 @@ const outcomeOf = (absence, fields) => ({
 	...fields,
 });
 
-export const absenceIdOf = (id) => {
-	const absenceId = String(id ?? "").trim();
-	if (!/^\d+$/.test(absenceId)) {
-		throw new UsageError(`--id takes the numeric id that "vacations list" prints, not "${id}"`);
-	}
-	return absenceId;
-};
-
 export const cancelAbsence = async (client, { id, dryRun = false }) => {
 	const absenceId = absenceIdOf(id);
 	const employeeId = await currentEmployeeId(client);
@@ -263,7 +256,15 @@ export const cancelAbsence = async (client, { id, dryRun = false }) => {
 			{ status: error.status ?? null, detail: error.detail ?? error.message },
 		);
 	}
-	const after = await absenceOf(client, employeeId, absenceId);
+	let after;
+	try {
+		after = await absenceOf(client, employeeId, absenceId);
+	} catch (error) {
+		throw new NetsuiteError(
+			`NetSuite ran "${button.label}" on absence ${absenceId}, but the CLI could not read the status back. Check it with "vacations list" or in the NetSuite web UI before trying again.`,
+			{ status: error.status ?? null, detail: error.detail ?? error.message },
+		);
+	}
 	if (after === undefined || !CANCEL_STATUSES.includes(after.statusId)) {
 		throw new NetsuiteError(
 			`NetSuite ran "${button.label}" on absence ${absenceId}, but it is still ${after?.statusLabel ?? "unreadable"}. Check it in the NetSuite web UI.`,
