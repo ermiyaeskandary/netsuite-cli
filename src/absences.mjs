@@ -1,8 +1,20 @@
+import { decodeHTMLAttribute } from "entities";
 import { NetsuiteError, UsageError } from "./errors.mjs";
-import { APPROVAL_REQUESTED, APPROVAL_STATUSES, CANCELLED, LEAVE_TYPES, labelOf } from "./labels.mjs";
+import {
+	APPROVAL_REQUESTED,
+	APPROVAL_STATUSES,
+	APPROVED,
+	BANK_HOLIDAY_TYPE,
+	CANCEL_REQUESTED,
+	CANCELLED,
+	LEAVE_TYPES,
+	labelOf,
+} from "./labels.mjs";
 import { weekStartOf } from "./schedule.mjs";
 
 const ABSENCE_RECORD = "customrecord_ct_hr_extendedtimeentry";
+
+export const RESOLVE_PATH = "/app/common/scripting/nlapijsonhandler.nl";
 
 const ABSENCE_COLUMNS =
 	"id, custrecord_ct_hr_ext_leaveabsencetype, TO_CHAR(custrecord_ct_hr_absencestartdate2, 'YYYY-MM-DD') AS startdate, TO_CHAR(custrecord_ct_hr_absenceenddate2, 'YYYY-MM-DD') AS enddate, custrecord_ct_hr_approvalstatus, custrecord_ct_hr_ext_days_dur, custrecord_ct_hr_ext_hours_dur";
@@ -30,6 +42,17 @@ const toAbsence = (row) => {
 		hours: row.custrecord_ct_hr_ext_hours_dur,
 	};
 };
+
+export const absenceIdOf = (id) => {
+	const absenceId = String(id ?? "").trim();
+	if (!/^\d+$/.test(absenceId)) {
+		throw new UsageError(`--id takes the numeric id that "vacations list" prints, not "${id}"`);
+	}
+	return absenceId;
+};
+
+export const EMPLOYEE_ABSENCE_QUERY = (employeeId, id) =>
+	`${EMPLOYEE_ABSENCES_QUERY(employeeId)} AND id = ${absenceIdOf(id)}`;
 
 export const employeeAbsences = async (client, employeeId) =>
 	(await client.suiteql(EMPLOYEE_ABSENCES_QUERY(employeeId))).map(toAbsence);
@@ -137,4 +160,116 @@ export const createAbsence = async (
 		throw new NetsuiteError("NetSuite accepted the absence but returned no Location header, so its id is unknown.");
 	if (!half) return { id, reference: name };
 	return { id, reference: name, days: await readBack(client, id, boxes) };
+};
+
+const absenceOf = async (client, employeeId, id) =>
+	(await client.suiteql(EMPLOYEE_ABSENCE_QUERY(employeeId, id))).map(toAbsence)[0];
+
+const WORKFLOW_BUTTONS_FIELD = /<input\b[^>]*\bname=["']workflowbuttons["'][^>]*>/i;
+const VALUE_ATTRIBUTE = /\bvalue=(["'])(.*?)\1/s;
+const WORKFLOW_BUTTON_SEPARATOR = "\u0005";
+const VALUES_PER_WORKFLOW_BUTTON = 4;
+
+export const workflowButtonsOf = (page) => {
+	const input = WORKFLOW_BUTTONS_FIELD.exec(page)?.[0];
+	const value = input === undefined ? "" : (VALUE_ATTRIBUTE.exec(input)?.[2] ?? "");
+	const tokens = decodeHTMLAttribute(value).split(WORKFLOW_BUTTON_SEPARATOR);
+	const buttons = [];
+	for (let index = 0; index + VALUES_PER_WORKFLOW_BUTTON <= tokens.length; index += VALUES_PER_WORKFLOW_BUTTON) {
+		const [name, label, actionId, instanceId] = tokens.slice(index, index + VALUES_PER_WORKFLOW_BUTTON);
+		buttons.push({ name, label: label.trim(), actionId, instanceId });
+	}
+	return buttons;
+};
+
+const RECORD_PAGE_PATH = "/app/common/custom/custrecordentry.nl?";
+
+const resolveRecordPage = async (client, id) => {
+	const text = await client.form(RESOLVE_PATH, {
+		jrid: "1",
+		jrmethod: "remoteObject.resolveURL",
+		jrparams: JSON.stringify(["RECORD", ABSENCE_RECORD, id, null]),
+	});
+	let path;
+	try {
+		path = JSON.parse(text)?.result;
+	} catch {
+		path = undefined;
+	}
+	if (typeof path === "string" && path.startsWith(RECORD_PAGE_PATH)) return path;
+	throw new NetsuiteError(`NetSuite did not give the address of the page of absence ${id}.`, {
+		detail: String(text).trim().split("\n")[0].slice(0, 200) || null,
+	});
+};
+
+const workflowButtonPressPath = (page, button) => {
+	const url = new URL(page, "https://netsuite.invalid");
+	url.searchParams.set("workflowbutton", button.actionId);
+	url.searchParams.set("workflowbuttoninstanceid", button.instanceId);
+	return `${url.pathname}${url.search}`;
+};
+
+const CANCEL_LABEL = /^cancel\b/i;
+const CANCEL_STATUSES = [CANCELLED, CANCEL_REQUESTED];
+
+const outcomeOf = (absence, fields) => ({
+	id: absence.id,
+	reference: `${absence.typeLabel} ${absence.startDate} → ${absence.endDate}`,
+	statusId: absence.statusId,
+	statusLabel: absence.statusLabel,
+	...fields,
+});
+
+export const cancelAbsence = async (client, { id, dryRun = false }) => {
+	const absenceId = absenceIdOf(id);
+	const employeeId = await currentEmployeeId(client);
+	const absence = await absenceOf(client, employeeId, absenceId);
+	if (absence === undefined) {
+		throw new UsageError(
+			`The signed-in employee has no absence with id ${absenceId}; "vacations list" prints the ids.`,
+		);
+	}
+	if (CANCEL_STATUSES.includes(absence.statusId)) return outcomeOf(absence, { changed: false });
+	if (absence.typeId === BANK_HOLIDAY_TYPE) {
+		throw new UsageError(`Absence ${absenceId} is a company Bank Holiday, not a leave request.`);
+	}
+	if (absence.statusId !== APPROVED && absence.statusId !== APPROVAL_REQUESTED) {
+		throw new UsageError(`Absence ${absenceId} is ${absence.statusLabel}, so there is nothing to cancel.`);
+	}
+
+	const page = await resolveRecordPage(client, absenceId);
+	const buttons = workflowButtonsOf(await client.text(page));
+	const cancels = buttons.filter((button) => CANCEL_LABEL.test(button.label));
+	if (cancels.length !== 1) {
+		const offered = buttons.map((button) => `"${button.label}"`).join(", ") || "none";
+		throw new NetsuiteError(
+			`NetSuite offers ${cancels.length === 0 ? "no" : "more than one"} cancel button on absence ${absenceId} (${absence.statusLabel}); its buttons: ${offered}. Cancel it in the NetSuite web UI.`,
+		);
+	}
+	const [button] = cancels;
+	if (dryRun) return outcomeOf(absence, { changed: false, dryRun: true, button: button.label });
+
+	try {
+		await client.text(workflowButtonPressPath(page, button));
+	} catch (error) {
+		throw new NetsuiteError(
+			`NetSuite failed to run "${button.label}" on absence ${absenceId}. Check its status with "vacations list" before trying again.`,
+			{ status: error.status ?? null, detail: error.detail ?? error.message },
+		);
+	}
+	let after;
+	try {
+		after = await absenceOf(client, employeeId, absenceId);
+	} catch (error) {
+		throw new NetsuiteError(
+			`NetSuite ran "${button.label}" on absence ${absenceId}, but the CLI could not read the status back. Check it with "vacations list" or in the NetSuite web UI before trying again.`,
+			{ status: error.status ?? null, detail: error.detail ?? error.message },
+		);
+	}
+	if (after === undefined || !CANCEL_STATUSES.includes(after.statusId)) {
+		throw new NetsuiteError(
+			`NetSuite ran "${button.label}" on absence ${absenceId}, but it is still ${after?.statusLabel ?? "unreadable"}. Check it in the NetSuite web UI.`,
+		);
+	}
+	return outcomeOf(after, { changed: true, button: button.label });
 };
