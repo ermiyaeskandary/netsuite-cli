@@ -14,7 +14,7 @@ import {
 	halfDaysOf,
 	handlers,
 	potColumns,
-	teamVacationColumns,
+	TEAM_VACATION_COLUMNS,
 	weekDaysOf,
 } from "../bin/netsuite-cli.mjs";
 import { NetsuiteError, UsageError } from "../src/errors.mjs";
@@ -557,22 +557,15 @@ test("the parser sends the range flags of vacations list", async () => {
 	);
 });
 
-test("the parser sends the team flags of vacations list", async () => {
-	const [command] = await parse(["vacations", "list", "--team", "--types"]);
-	assert.deepStrictEqual(
-		{ key: command.key, flags: command.flags },
-		{ key: "vacations list", flags: { team: true, types: true } },
-	);
+test("the parser sends the team flag of vacations list", async () => {
+	const [command] = await parse(["vacations", "list", "--team"]);
+	assert.deepStrictEqual({ key: command.key, flags: command.flags }, { key: "vacations list", flags: { team: true } });
 });
 
-test("the team table names the employee and shows the leave type only when asked", () => {
-	const headers = (types) => teamVacationColumns(types).map(({ header }) => header);
+test("the team table names the employee and shows the leave type", () => {
 	assert.deepStrictEqual(
-		[headers(false), headers(true)],
-		[
-			["Employee", "Start", "End", "Status", "Days"],
-			["Employee", "Type", "Start", "End", "Status", "Days"],
-		],
+		TEAM_VACATION_COLUMNS.map(({ header }) => header),
+		["Employee", "Type", "Start", "End", "Status", "Days"],
 	);
 });
 
@@ -589,11 +582,10 @@ test("vacations list --team reads the other employees and never the signed-in on
 	assert.deepStrictEqual(
 		{
 			queries: queries.length,
-			leavesMeOut: queries[0].endsWith("NOT IN (BUILTIN.NAMED_GROUP('employee', 'me'))"),
-			readsTheType: queries[0].includes("custrecord_ct_hr_ext_leaveabsencetype"),
+			leavesMeOut: queries[0].includes("NOT IN (BUILTIN.NAMED_GROUP('employee', 'me'))"),
 			printed: lines.join(""),
 		},
-		{ queries: 1, leavesMeOut: true, readsTheType: false, printed: "[]\n" },
+		{ queries: 1, leavesMeOut: true, printed: "[]\n" },
 	);
 });
 

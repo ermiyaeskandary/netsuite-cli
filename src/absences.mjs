@@ -17,17 +17,16 @@ const ABSENCE_RECORD = "customrecord_ct_hr_extendedtimeentry";
 
 export const RESOLVE_PATH = "/app/common/scripting/nlapijsonhandler.nl";
 
-const ABSENCE_PERIOD_COLUMNS =
-	"TO_CHAR(custrecord_ct_hr_absencestartdate2, 'YYYY-MM-DD') AS startdate, TO_CHAR(custrecord_ct_hr_absenceenddate2, 'YYYY-MM-DD') AS enddate, custrecord_ct_hr_approvalstatus, custrecord_ct_hr_ext_days_dur, custrecord_ct_hr_ext_hours_dur";
-
-const ABSENCE_COLUMNS = `id, custrecord_ct_hr_ext_leaveabsencetype, ${ABSENCE_PERIOD_COLUMNS}`;
-
-const ABSENCE_COLUMNS_WITHOUT_LEAVE_TYPE = `id, ${ABSENCE_PERIOD_COLUMNS}`;
+const ABSENCE_COLUMNS =
+	"id, custrecord_ct_hr_ext_leaveabsencetype, TO_CHAR(custrecord_ct_hr_absencestartdate2, 'YYYY-MM-DD') AS startdate, TO_CHAR(custrecord_ct_hr_absenceenddate2, 'YYYY-MM-DD') AS enddate, custrecord_ct_hr_approvalstatus, custrecord_ct_hr_ext_days_dur, custrecord_ct_hr_ext_hours_dur";
 
 export const ABSENCE_QUERY = `SELECT ${ABSENCE_COLUMNS} FROM ${ABSENCE_RECORD} WHERE custrecord_ct_hr_lap_employeeid IN (${SIGNED_IN_EMPLOYEE})`;
 
-export const TEAM_ABSENCE_QUERY = (types) =>
-	`SELECT ${types ? ABSENCE_COLUMNS : ABSENCE_COLUMNS_WITHOUT_LEAVE_TYPE}, BUILTIN.DF(custrecord_ct_hr_lap_employeeid) AS employee FROM ${ABSENCE_RECORD} WHERE custrecord_ct_hr_lap_employeeid NOT IN (${SIGNED_IN_EMPLOYEE})`;
+const endsBeforeTheRange = (to) =>
+	to === null ? "" : ` AND custrecord_ct_hr_absencestartdate2 <= TO_DATE('${to}', 'YYYY-MM-DD')`;
+
+export const TEAM_ABSENCE_QUERY = ({ from, to }) =>
+	`SELECT ${ABSENCE_COLUMNS}, BUILTIN.DF(custrecord_ct_hr_lap_employeeid) AS employee FROM ${ABSENCE_RECORD} WHERE custrecord_ct_hr_lap_employeeid NOT IN (${SIGNED_IN_EMPLOYEE}) AND custrecord_ct_hr_approvalstatus != '${CANCELLED}' AND custrecord_ct_hr_absenceenddate2 >= TO_DATE('${from}', 'YYYY-MM-DD')${endsBeforeTheRange(to)}`;
 
 export const EMPLOYEE_ID_QUERY = (weekStart) =>
 	`SELECT employee FROM timesheet WHERE startdate = TO_DATE('${weekStart}', 'YYYY-MM-DD') AND employee IN (${SIGNED_IN_EMPLOYEE})`;
@@ -65,10 +64,7 @@ export const EMPLOYEE_ABSENCE_QUERY = (employeeId, id) =>
 export const employeeAbsences = async (client, employeeId) =>
 	(await client.suiteql(EMPLOYEE_ABSENCES_QUERY(employeeId))).map(toAbsence);
 
-const toTeamAbsence = (types) => (row) => {
-	const { typeId, typeLabel, ...absence } = toAbsence(row);
-	return { employee: String(row.employee ?? ""), ...(types ? { typeId, typeLabel } : {}), ...absence };
-};
+const toTeamAbsence = (row) => ({ employee: String(row.employee ?? ""), ...toAbsence(row) });
 
 const overlapping =
 	({ from, to }) =>
@@ -83,11 +79,10 @@ export const listAbsences = async (client, { from, to }) => {
 		.sort((left, right) => left.startDate.localeCompare(right.startDate));
 };
 
-export const listTeamAbsences = async (client, { from, to, types = false }) => {
-	const rows = await client.suiteql(TEAM_ABSENCE_QUERY(types));
+export const listTeamAbsences = async (client, range) => {
+	const rows = await client.suiteql(TEAM_ABSENCE_QUERY(range));
 	return rows
-		.map(toTeamAbsence(types))
-		.filter(overlapping({ from, to }))
+		.map(toTeamAbsence)
 		.sort(
 			(left, right) => left.startDate.localeCompare(right.startDate) || left.employee.localeCompare(right.employee),
 		);
@@ -95,13 +90,13 @@ export const listTeamAbsences = async (client, { from, to, types = false }) => {
 
 export const currentEmployeeId = async (client) => {
 	const weekStart = weekStartOf();
-	const ids = [...new Set((await client.suiteql(EMPLOYEE_ID_QUERY(weekStart))).map((row) => String(row.employee)))];
-	if (ids.length === 1) return ids[0];
-	throw new UsageError(
-		ids.length === 0
-			? `No timesheet exists for the week starting ${weekStart}, so the CLI cannot tell which employee is signed in.`
-			: `The timesheets of the week starting ${weekStart} name several employees (${ids.join(", ")}).`,
-	);
+	const [row] = await client.suiteql(EMPLOYEE_ID_QUERY(weekStart));
+	if (row === undefined) {
+		throw new UsageError(
+			`No timesheet exists for the week starting ${weekStart}, so the CLI cannot tell which employee is signed in.`,
+		);
+	}
+	return String(row.employee);
 };
 
 const START_FULL = "custrecord_ct_hr_extstartdatefulldayabs";

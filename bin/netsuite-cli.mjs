@@ -32,7 +32,6 @@ const commands = {
 			from: { type: "string", value: "<date>", description: "First day of the range, YYYY-MM-DD (default: today)" },
 			to: { type: "string", value: "<date>", description: "Last day of the range, YYYY-MM-DD (default: none)" },
 			team: { type: "boolean", description: "List the other employees your role can read, without your own" },
-			types: { type: "boolean", description: "With --team, also show the leave type" },
 		},
 	},
 	"vacations balance": {
@@ -270,9 +269,9 @@ const VACATION_COLUMNS = [
 	{ header: "Id", value: (vacation) => vacation.id },
 ];
 
-export const teamVacationColumns = (types) => [
+export const TEAM_VACATION_COLUMNS = [
 	{ header: "Employee", value: (vacation) => vacation.employee },
-	...VACATION_COLUMNS.filter(({ header }) => header !== "Id" && (types || header !== "Type")),
+	...VACATION_COLUMNS.filter(({ header }) => header !== "Id"),
 ];
 
 const TIMESHEET_COLUMNS = [
@@ -434,8 +433,7 @@ export const handlers = {
 	"vacations list": async ({ client, globals, flags }) => {
 		const range = absenceRangeOf(flags);
 		if (flags.team) {
-			const types = flags.types === true;
-			write(globals, await listTeamAbsences(client, { ...range, types }), teamVacationColumns(types));
+			write(globals, await listTeamAbsences(client, range), TEAM_VACATION_COLUMNS);
 			return;
 		}
 		write(globals, await listAbsences(client, range), VACATION_COLUMNS);
